@@ -1,0 +1,352 @@
+---
+title: "Výpočet čísla pi pomocou metódy Monte Carlo"
+author: "Oleh Ryzhyi"
+lang: sk
+number-sections: true
+bibliography: references.bib
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    theme: cosmo
+    code-fold: true
+    code-summary: "Zobraziť kód"
+    self-contained: true
+  pdf:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(ggplot2)
+library(knitr)
+library(kableExtra)
+library(dplyr)
+
+set.seed(42)
+```
+
+# Úvod {#sec-uvod}
+
+Číslo $\pi$ patrí medzi najznámejšie matematické konštanty vôbec. Je to pomer obvodu kruhu k jeho priemeru, dobre známy zo základnej školy, a jeho hodnota je zhruba $3{,}14159$. Matematici ho počítali stáročia: Archimedes ho odhadol pomocou mnohouholníkov, Leibniz a Newton neskôr objavili nekonečné rady, ktoré konvergujú k $\pi$, a dnes poznáme jeho hodnotu na bilióny desatinných miest.
+
+Cieľom tejto práce však nie je výpočet $\pi$ na maximum desatinných miest. Namiesto toho je predstavený úplne iný prístup --- $\pi$ sa odhaduje pomocou **náhody**. Konkrétne je použitá metóda, ktorá sa nazýva **Monte Carlo**. Celý princíp je jednoduchý: náhodne sa "hádžu body" do štvorca a sleduje sa, koľko z nich padne do vpísanej kružnice. Z tohto pomeru sa dá $\pi$ vypočítať prekvapivo ľahko.
+
+Prečo "Monte Carlo"? Metóda dostala meno po preslávenom kasíne v Monackej kniežatstve, kde sa od začiatku 20. storočia hralo rulety. Súvislosť s ruletou je viac než len symbolická --- ide o to, že oba procesy sú riadené náhodou [@wiki_montecarlo].
+
+Dnes sa metóda Monte Carlo používa naozaj všade --- vo fyzike, financiách, biológii, klimatológii, umelej inteligencii. Výpočet $\pi$ je jej najklasickejší a najpedagogickejší príklad.
+
+V nasledujúcich sekciách je najprv vysvetlená matematická myšlienka za metódou (@sec-teoria), potom je implementovaná v programovacom jazyku R (@sec-implementacia) a nakoniec sú zhodnotené výsledky a konvergencia odhadu (@sec-vysledky, @sec-konvergencia).
+
+# Teoretické pozadie {#sec-teoria}
+
+## Geometrická intuícia {#sec-geometria}
+
+Základná myšlienka metódy stojí na jednoduchej geometrickej úvahe. Uvažuje sa o štvorci so stranou dĺžky 2, vycentrovanom v počiatku súradnicovej sústavy --- teda s rohmi v bodoch $(-1,-1)$, $(1,-1)$, $(1,1)$ a $(-1,1)$. Do tohto štvorca je vpísaná kružnica s polomerom $r = 1$ a stredom v počiatku. Takáto kružnica sa nazýva **jednotková kružnica**.
+
+Obsah oboch tvarov možno vypočítať zo vzorcov zo strednej školy:
+
+- Obsah štvorca: $S_{\square} = (2r)^2 = 4r^2 = 4$ (pre $r = 1$)
+- Obsah kruhu: $S_{\circ} = \pi r^2 = \pi$ (pre $r = 1$)
+
+Pomer obsahu kruhu k obsahu štvorca je teda:
+
+$$
+\frac{A_{\circ}}{A_{\square}} = \frac{\pi r^2}{4r^2} = \frac{\pi}{4}
+$$
+
+Toto je kľúčový vzťah celej metódy [@krisshna2024]. Keby sa dal tento pomer zmerať, dala by sa odvodiť hodnota $\pi$. A práve tu vstupuje do hry náhoda.
+
+## Náhodné body a pravdepodobnosť {#sec-pravdepodobnost}
+
+Body sa náhodne "hádžu" do štvorca. Predpokladá sa, že každý bod má rovnakú pravdepodobnosť pristáť kdekoľvek v štvorci --- body sú **rovnomerne rozdelené** na štvorci. Táto podmienka je dôležitá: keby niektoré miesta boli preferované, výsledok by bol skreslený.
+
+Pre rovnomerne rozdelené body platí, že pravdepodobnosť toho, že náhodný bod padne do kruhu, je presne rovnaká ako pomer plôch:
+
+$$
+P(\text{bod vo vnútri kruhu}) = \frac{A_{\circ}}{A_{\square}} = \frac{\pi}{4}
+$$
+
+Bod $(x, y)$ leží vo vnútri kruhu práve vtedy, keď jeho vzdialenosť od počiatku je menšia alebo rovná 1. Vzdialenosť od počiatku sa vypočíta pomocou Pytagorovej vety ako $\sqrt{x^2 + y^2}$, a teda podmienka je:
+
+$$
+\sqrt{x^2 + y^2} \leq 1 \quad \Longleftrightarrow \quad x^2 + y^2 \leq 1
+$$
+
+Táto podmienka sa overuje veľmi rýchlo --- nie je potrebné počítať druhú odmocninu, čo zrýchľuje výpočet.
+
+## Odhad čísla $\pi$ a zákon veľkých čísel {#sec-zakon}
+
+Teraz prichádza kľúčový moment. Ak hodíme celkovo $N$ bodov a z nich $N_{\text{vnútri}}$ padne do kruhu, pomer $N_{\text{vnútri}} / N$ možno použiť ako odhad pravdepodobnosti $P = \pi/4$. Z toho priamo plynie odhad pre $\pi$:
+
+$$
+\hat{\pi} = 4 \cdot \frac{N_{\text{vnútri}}}{N_{\text{celkom}}}
+$$ {#eq-odhad}
+
+kde $N_{\text{vnútri}}$ je počet bodov, ktoré padli do kruhu.
+
+## Rýchlosť konvergencie a chyba odhadu {#sec-chyba}
+
+Zaujímavou otázkou je, ako rýchlo sa odhad blíži k skutočnej hodnote. Štatistická teória hovorí, že štandardná odchýlka odhadu $\hat{\pi}$ klesá nepriamo úmerne s odmocninou z počtu bodov:
+
+$$
+\sigma_{\hat{\pi}} \sim \frac{1}{\sqrt{N}}
+$$
+
+To znamená, že chyba klesá pomerne pomaly: na zdvojnásobenie presnosti (zmenšenie chyby na polovicu) je potrebné štvornásobne zvýšiť počet bodov $N$. Na jednu ďalšiu presnú desatinnú cifru je teda potrebných stonásobne viac bodov. Toto je nevýhoda metódy Monte Carlo --- nie je efektívna pre výpočet $\pi$ na veľa desatinných miest. Na to existujú oveľa lepšie algoritmy. Monte Carlo však vyniká pri riešení vysokodimenzionálnych integrálnych problémov, kde klasické metódy zlyhávajú [@krisshna2024].
+
+# Implementácia {#sec-implementacia}
+
+## Základná simulácia {#sec-zaklsim}
+
+Celá simulácia je veľmi priamočiara. Vygeneruje sa $N$ náhodných bodov a zistí sa, koľko z nich leží vo vnútri jednotkového kruhu:
+
+```{r}
+#| label: simulacia
+
+# Nastavenie seedu pre reprodukovateľnosť
+set.seed(42)
+
+# Počet náhodných bodov
+N <- 10000
+
+# Náhodné súradnice x a y v štvorci [-1, 1] x [-1, 1]
+x <- runif(N, -1, 1)
+y <- runif(N, -1, 1)
+
+# Logický vektor: TRUE = bod leží vo vnútri kruhu
+vnutri <- x^2 + y^2 <= 1
+
+# Odhad pi podľa rovnice
+pi_odhad <- 4 * sum(vnutri) / N
+
+cat("Odhad pi:         ", round(pi_odhad, 6), "\n")
+cat("Skutocna hodnota: ", round(pi, 6), "\n")
+cat("Absolutna chyba:  ", round(abs(pi_odhad - pi), 6), "\n")
+cat("Relativna chyba:  ", round(abs(pi_odhad - pi) / pi * 100, 4), "%\n")
+```
+
+Simulácia s $N = `r N`$ bodmi dáva odhad **`r round(pi_odhad, 5)`**, čo sa od skutočnej hodnoty $\pi \approx `r round(pi, 5)`$ líši o menej ako `r round(abs(pi_odhad - pi), 4)`. Na prvý pohľad to znie celkom dobre, ale v porovnaní s inými metódami výpočtu $\pi$ je to pomerne hrubý odhad --- na dosiahnutie tejto presnosti bolo potrebných $10\,000$ náhodných pokusov.
+
+## Vizualizácia simulácie {#sec-vizualizacia}
+
+Jednou z veľkých výhod tejto metódy je, že ju možno krásne vizualizovať. Na @fig-scatter vidieť body rozmiestnené v štvorci: **modré** padli do kruhu (teda $x^2 + y^2 \leq 1$), **červené** sú mimo. Čierna kružnica ohraničuje jednotkový kruh. Je pekne vidieť, že tvar, ktorý tvoria modré body, skutočne zodpovedá kruhu.
+
+Pre prehľadnosť je zobrazených len prvých 2 000 bodov z celkových 10 000 --- pri väčšom množstve by sa body príliš prekrývali a obrázok by bol nečitateľný.
+
+```{r}
+#| label: fig-scatter
+#| fig-cap: "Vizualizácia metódy Monte Carlo. Modré body ležia vo vnútri kruhu (x^2 + y^2 <= 1), červené sú mimo neho. Pre prehľadnosť je zobrazených prvých 2 000 z 10 000 bodov."
+#| fig-width: 6
+#| fig-height: 6
+
+# Pre prehľadnosť zobrazíme len 2000 bodov
+n_viz <- 2000
+data_viz <- data.frame(
+  x      = x[1:n_viz],
+  y      = y[1:n_viz],
+  poloha = factor(
+    vnutri[1:n_viz],
+    levels = c(TRUE, FALSE),
+    labels = c("Vo vnutri kruhu", "Mimo kruhu")
+  )
+)
+
+# Body pre kreslenie kružnice
+theta    <- seq(0, 2 * pi, length.out = 300)
+kruznica <- data.frame(x = cos(theta), y = sin(theta))
+
+ggplot(data_viz, aes(x = x, y = y, color = poloha)) +
+  geom_point(alpha = 0.5, size = 0.9) +
+  geom_path(
+    data = kruznica, aes(x = x, y = y),
+    color = "black", linewidth = 0.9, inherit.aes = FALSE
+  ) +
+  scale_color_manual(
+    values = c("Vo vnutri kruhu" = "steelblue", "Mimo kruhu" = "tomato")
+  ) +
+  coord_equal() +
+  labs(
+    title    = "Metoda Monte Carlo - odhad cisla pi",
+    subtitle = paste0("N = ", n_viz, " bodov  |  odhad pi = ",
+                      round(4 * sum(vnutri[1:n_viz]) / n_viz, 4)),
+    x     = "x",
+    y     = "y",
+    color = NULL
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
+```
+
+Na @fig-scatter si možno všimnúť, že rozloženie bodov nie je úplne rovnomerné --- tu a tam sú miesta s vyšším alebo nižším počtom bodov. To je normálne pri náhodnom výbere; s rastúcim $N$ by sa rozloženie stávalo stále rovnomernejším.
+
+# Výsledky {#sec-vysledky}
+
+## Porovnanie odhadov pre rôzne hodnoty N {#sec-porovnanie}
+
+Na lepšie pochopenie zmeny presnosti odhadu s počtom bodov bola simulácia zopakovaná pre niekoľko rôznych hodnôt $N$. Výsledky sú zhrnuté v @tbl-vysledky. Pre každú hodnotu $N$ bol vygenerovaný nový set náhodných bodov (vždy s rovnakým seedom, aby boli výsledky reprodukovateľné) a odhad $\pi$ bol vypočítaný podľa vzorca @eq-odhad.
+
+```{r}
+#| label: tbl-vysledky
+#| tbl-cap: "Porovnanie odhadu pi pre rôzne hodnoty N. Absolútna chyba, relatívna chyba."
+
+hodnoty_N <- c(100, 500, 1000, 5000, 10000, 50000)
+
+set.seed(42)
+vysledky <- data.frame(
+  N = hodnoty_N,
+  pi_odhad = sapply(hodnoty_N, function(n) {
+    xi <- runif(n, -1, 1)
+    yi <- runif(n, -1, 1)
+    4 * sum(xi^2 + yi^2 <= 1) / n
+  })
+)
+
+vysledky <- vysledky %>%
+  mutate(
+    abs_chyba = round(abs(pi_odhad - pi), 5),
+    rel_chyba = paste0(round(abs(pi_odhad - pi) / pi * 100, 3), " %"),
+    pi_odhad  = round(pi_odhad, 5)
+  )
+
+kable(
+  vysledky,
+  col.names = c("N", "Odhad pi", "Absolutna chyba", "Relativna chyba"),
+  align     = c("r", "r", "r", "r")
+) %>%
+  kable_styling(
+    bootstrap_options = c("striped", "hover"),
+    full_width        = FALSE,
+    position          = "center"
+  ) %>%
+  row_spec(0, bold = TRUE) %>%
+  row_spec(which(vysledky$abs_chyba == min(vysledky$abs_chyba)),
+           bold = TRUE)
+```
+
+Z @tbl-vysledky vidno niekoľko zaujímavých vecí. Po prvé, odhad sa celkovo s rastúcim $N$ zlepšuje --- pri $N = 100$ je relatívna chyba okolo $0{,}6\,\%$, pri $N = 50\,000$ klesá na $0{,}16\,\%$. Po druhé, zlepšovanie nie je monotónne --- napríklad v tejto simulácii má odhad pri $N = 100$ (chyba $0{,}018$) nižšiu absolútnu chybu ako pri $N = 500$ (chyba $0{,}078$). To je dôsledok náhodnej povahy simulácie: každý beh môže dať trochu iný výsledok. Po tretie, rast presnosti je pomalý --- podľa teoretického predpokladu $\sigma \sim 1/\sqrt{N}$ z @sec-chyba by desaťnásobný nárast $N$ mal znížiť chybu asi trojnásobne; v konkrétnom behu sa táto hodnota môže líšiť v závislosti od náhody.
+
+# Konvergencia odhadu {#sec-konvergencia}
+
+## Aká je rýchlosť konvergencie k $\pi$? {#sec-rychlost}
+
+V tejto sekcii je bližšie preskúmané, ako sa odhad vyvíja so zvyšujúcim sa počtom bodov. Kľúčová vlastnosť metódy Monte Carlo je práve konvergencia --- teda skutočnosť, že s rastúcim $N$ sa odhad stabilizuje a kmitá čoraz menej okolo skutočnej hodnoty [@wiki_montecarlo].
+
+Na @fig-konvergencia je vykreslený odhad $\pi$ ako funkcia $N$ pre hodnoty od 10 do 10 000. Červená prerušovaná čiara označuje skutočnú hodnotu $\pi \approx 3{,}14159$.
+
+```{r}
+#| label: fig-konvergencia
+#| fig-cap: "Konvergencia odhadu pi so zvyšujúcim sa počtom bodov N. Modrá čiara = kumulatívny odhad z Monte Carlo simulácie, červená prerušovaná = skutočná hodnota pi."
+#| fig-width: 8
+#| fig-height: 4.5
+
+set.seed(42)
+N_max <- 10000
+
+# Vygenerujeme všetky body naraz
+x_all <- runif(N_max, -1, 1)
+y_all <- runif(N_max, -1, 1)
+vnutri_all <- as.integer(x_all^2 + y_all^2 <= 1)
+
+# Kumulatívny súčet - bežiaci odhad
+kum   <- cumsum(vnutri_all)
+kroky <- seq(10, N_max, by = 10)
+
+konv_data <- data.frame(
+  N        = kroky,
+  pi_odhad = 4 * kum[kroky] / kroky
+)
+
+ggplot(konv_data, aes(x = N, y = pi_odhad)) +
+  geom_line(color = "steelblue", linewidth = 0.7) +
+  geom_hline(
+    yintercept = pi, color = "tomato",
+    linetype = "dashed", linewidth = 0.9
+  ) +
+  annotate(
+    "text", x = 9000, y = pi + 0.025,
+    label = "skutocne pi", color = "tomato", size = 3.5
+  ) +
+  labs(
+    title = "Konvergencia odhadu cisla pi",
+    x     = "Pocet bodov N",
+    y     = "Odhad pi"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+Na @fig-konvergencia je dobre vidieť charakteristický tvar konvergencie: pri malých $N$ odhad výrazne kmitá --- v niektorých krokoch je výrazne vyšší alebo nižší ako $\pi$. S rastúcim $N$ sa amplitúda kmitov zmenšuje a krivka sa stabilizuje. Okolo $N = 5\,000$ je krivka už pomerne hladká, pri $N = 10\,000$ sa pohybuje len v úzkom pásme okolo skutočnej hodnoty.
+
+## Porovnanie s teoretickou chybou {#sec-teoreticka}
+
+Ako bolo uvedené v @sec-chyba, teoretická štandardná odchýlka odhadu klesá ako $1/\sqrt{N}$. Toto možno overiť empiricky: simulácia sa zopakuje mnohokrát pre každé $N$ a zmeria sa typická odchýlka výsledkov.
+
+```{r}
+#| label: fig-chyba
+#| fig-cap: "Priemerná absolútna chyba odhadu pi v závislosti od N (priemer z 100 opakovaní). Oranzova ciara = teoretická krivka 1/sqrt(N)."
+#| fig-width: 8
+#| fig-height: 4.5
+
+set.seed(42)
+ns_chyba       <- c(100, 200, 500, 1000, 2000, 5000, 10000, 20000, 40000)
+pocet_opakovan <- 100
+
+# Pre každé N opakujeme simuláciu 100-krát a priemerjeme absolútnu chybu
+priem_chyby <- sapply(ns_chyba, function(n) {
+  chyby <- replicate(pocet_opakovan, {
+    xi <- runif(n, -1, 1)
+    yi <- runif(n, -1, 1)
+    abs(4 * sum(xi^2 + yi^2 <= 1) / n - pi)
+  })
+  mean(chyby)
+})
+
+chyba_df <- data.frame(N = ns_chyba, chyba = priem_chyby)
+
+# Teoretická krivka 1/sqrt(N)
+teor_df <- data.frame(
+  N     = seq(100, 40000, by = 100),
+  chyba = 1 / sqrt(seq(100, 40000, by = 100))
+)
+
+ggplot(chyba_df, aes(x = N, y = chyba)) +
+  geom_point(color = "steelblue", size = 3) +
+  geom_line(
+    data = teor_df, aes(x = N, y = chyba),
+    color = "darkorange", linewidth = 1
+  ) +
+  labs(
+    title    = "Priemerna chyba odhadu pi vs. pocet bodov",
+    subtitle = "Oranzova krivka: 1/sqrt(N)",
+    x        = "Pocet bodov N",
+    y        = "Priemerna absolutna chyba"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+Graf na @fig-chyba potvrdzuje teoretickú predpoveď: dátové body (modré) kopírujú tvar krivky $1/\sqrt{N}$ (oranžová). Je to overenie, že implementácia je správna a že teória zodpovedá praxi.
+
+## Záver sekcie {#sec-kolko}
+
+Metóda Monte Carlo teda konverguje, ale pomaly. Chyba klesá ako $1/\sqrt{N}$, čo znamená, že pre každú ďalšiu správnu desatinnú cifru treba stonásobne viac bodov. Pre výpočet $\pi$ to nie je efektívne --- ale pre iné typy úloh (integrály vo vysokých dimenziách, fyzikálne simulácie) je Monte Carlo nenahraditeľná [@krisshna2024].
+
+# Záver {#sec-zaver}
+
+V tejto práci bola od základov vysvetlená a implementovaná metóda Monte Carlo pre odhad čísla $\pi$. Celý postup sa dá zhrnúť do troch krokov: náhodné body sa generujú v štvorci, zisťuje sa, koľko z nich padlo do vpísanej kružnice, a z pomeru týchto počtov sa vypočíta odhad $\pi$ podľa vzorca @eq-odhad.
+
+Dosiahnuté výsledky potvrdzujú, že metóda funguje. Pri $N = 10\,000$ bodoch je získaný odhad s absolútnou chybou rádovo $0{,}01$, čo zodpovedá zhruba dvom správnym desatinným miestam. Z @tbl-vysledky vidno, že s rastúcim $N$ sa presnosť zlepšuje, i keď nie dramaticky rýchlo. Graf konvergencie na @fig-konvergencia naznačuje, že pri $N$ v rádoch státisícov alebo miliónov by sa dalo dosiahnuť tri alebo štyri správne desatinné miesta.
+
+Súčasne bolo empiricky overené (@fig-chyba), že rýchlosť konvergencie zodpovedá teoretickej predpovedi $\sigma \sim 1/\sqrt{N}$ --- body sledujú oranžovú krivku, čo potvrdzuje správnosť implementácie.
+
+# Literatúra {.unnumbered}
+
+::: {#refs}
+:::

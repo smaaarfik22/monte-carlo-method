@@ -1,0 +1,197 @@
+---
+title: "Monte Carlo - Výpočet pi"
+author: "Oleh Ryzhyi"
+lang: sk
+format:
+  dashboard:
+    orientation: columns
+    theme: cosmo
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+
+library(ggplot2)
+library(plotly)
+library(knitr)
+library(kableExtra)
+library(dplyr)
+
+set.seed(42)
+
+# Hlavna simulacia
+N        <- 10000
+x        <- runif(N, -1, 1)
+y        <- runif(N, -1, 1)
+vnutri   <- x^2 + y^2 <= 1
+pi_odhad <- 4 * sum(vnutri) / N
+abs_chyba <- abs(pi_odhad - pi)
+
+# Konvergencia -- kumulativny pristup (rovnaky ako v sprava.qmd)
+set.seed(42)
+N_max      <- 10000
+x_all      <- runif(N_max, -1, 1)
+y_all      <- runif(N_max, -1, 1)
+vnutri_all <- as.integer(x_all^2 + y_all^2 <= 1)
+kum        <- cumsum(vnutri_all)
+kroky      <- seq(10, N_max, by = 10)
+konv_data  <- data.frame(
+  N   = kroky,
+  est = 4 * kum[kroky] / kroky
+)
+
+# Tabulka vysledkov
+hodnoty_N <- c(100, 500, 1000, 5000, 10000)
+set.seed(42)
+tabulka <- data.frame(
+  N = hodnoty_N,
+  pi_odhad = sapply(hodnoty_N, function(n) {
+    xi <- runif(n, -1, 1); yi <- runif(n, -1, 1)
+    round(4 * sum(xi^2 + yi^2 <= 1) / n, 3)
+  })
+) %>% mutate(
+  Chyba = round(abs(pi_odhad - pi), 5)
+)
+```
+
+# Výsledky
+
+## Column {width="22%"}
+
+```{r}
+#| content: valuebox
+#| title: "Odhad pi"
+
+list(
+  color = "primary",
+  value = round(pi_odhad, 5)
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "Absolútna chyba"
+
+list(
+  color = if (abs_chyba < 0.01) "success" else "warning",
+  value = round(abs_chyba, 5)
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "Počet bodov N"
+
+list(
+  color = "info",
+  value = format(N, big.mark = " ")
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "Body vo vnútri (%)"
+
+list(
+  color = "success",
+  value = paste0(round(sum(vnutri) / N * 100, 1), " %")
+)
+```
+
+## Column {width="42%"}
+
+### Vizualizácia simulácie
+
+```{r}
+#| label: plot-scatter
+#| title: "Náhodné body v štvorci a kruhu"
+
+n_viz  <- 3000
+df_viz <- data.frame(
+  x      = x[1:n_viz],
+  y      = y[1:n_viz],
+  poloha = ifelse(vnutri[1:n_viz], "Vo vnutri kruhu", "Mimo kruhu"),
+  text   = paste0("x = ", round(x[1:n_viz], 3),
+                  "<br>y = ", round(y[1:n_viz], 3))
+)
+
+theta    <- seq(0, 2 * pi, length.out = 300)
+kruznica <- data.frame(x = cos(theta), y = sin(theta))
+
+plot_ly() %>%
+  add_trace(
+    data      = df_viz,
+    x         = ~x, y = ~y,
+    color     = ~poloha,
+    colors    = c("Vo vnutri kruhu" = "steelblue", "Mimo kruhu" = "tomato"),
+    type      = "scatter", mode = "markers",
+    marker    = list(size = 3, opacity = 0.6),
+    text      = ~text, hoverinfo = "text",
+    name      = ~poloha
+  ) %>%
+  add_trace(
+    data      = kruznica,
+    x         = ~x, y = ~y,
+    type      = "scatter", mode = "lines",
+    line      = list(color = "black", width = 2),
+    name      = "Kruznica", hoverinfo = "skip"
+  ) %>%
+  layout(
+    xaxis  = list(title = "x", scaleanchor = "y", scaleratio = 1,
+                  range = c(-1.1, 1.1)),
+    yaxis  = list(title = "y", range = c(-1.1, 1.1)),
+    legend = list(orientation = "h", y = -0.15),
+    title  = paste0("pi ~ ", round(pi_odhad, 4),
+                    "  (N = ", format(n_viz, big.mark = " "), " bodov)")
+  )
+```
+
+## Column {width="36%"}
+
+### Konvergencia
+
+```{r}
+#| label: plot-konvergencia
+#| title: "Konvergencia odhadu pi"
+
+plot_ly(konv_data, x = ~N, y = ~est,
+        type = "scatter", mode = "lines",
+        line = list(color = "steelblue", width = 1.5),
+        name = "Odhad pi") %>%
+  add_trace(
+    x    = c(min(kroky), max(kroky)),
+    y    = c(pi, pi),
+    type = "scatter", mode = "lines",
+    line = list(color = "tomato", dash = "dash", width = 2),
+    name = "Skutocne pi"
+  ) %>%
+  layout(
+    xaxis  = list(title = "Pocet bodov N"),
+    yaxis  = list(title = "Odhad pi"),
+    legend = list(orientation = "h", x = 0.01, y = 0.99,
+                  xanchor = "left", yanchor = "top")
+  )
+```
+
+### Tabuľka výsledkov
+
+```{r}
+#| label: tabulka-vysledkov
+#| title: "Porovnanie odhadov"
+
+kable(
+  tabulka,
+  col.names = c("N", "Odhad pi", "Absolutna chyba"),
+  align     = c("r", "r", "r")
+) %>%
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = TRUE
+  ) %>%
+  row_spec(which(tabulka$Chyba == min(tabulka$Chyba)),
+           bold = TRUE, background = "lightgreen")
+```

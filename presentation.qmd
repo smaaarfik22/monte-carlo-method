@@ -1,0 +1,239 @@
+---
+title: "Výpočet čísla pi"
+subtitle: "pomocou metódy Monte Carlo"
+author: "Oleh Ryzhyi"
+lang: sk
+format:
+  revealjs:
+    theme: simple
+    slide-number: true
+    transition: slide
+    footer: "Metóda Monte Carlo"
+bibliography: references.bib
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(ggplot2)
+library(knitr)
+library(kableExtra)
+library(dplyr)
+
+set.seed(42)
+
+# Hlavna simulacia — pouziva sa na viacerych slidoch
+N        <- 10000
+x        <- runif(N, -1, 1)
+y        <- runif(N, -1, 1)
+vnutri   <- x^2 + y^2 <= 1
+pi_odhad <- 4 * sum(vnutri) / N
+```
+
+## Čo je metóda Monte Carlo?
+
+::: {.incremental}
+- Výpočtová technika, ktorá využíva **náhodné čísla** na riešenie matematických problémov
+- Pomenovaná po kasíne v Monaku --- oba procesy riadi náhoda
+- Vznikla v 40. rokoch 20. storočia (Ulam, von Neumann) [@wiki_montecarlo]
+- Používa sa vo fyzike, financiách, biológii, umelej inteligencii...
+- My ju použijeme na odhad čísla $\pi$
+:::
+
+## Geometrická intuícia {.smaller}
+
+:::: {.columns}
+
+::: {.column width="52%"}
+- Štvorec so stranou 2, kružnica s $r=1$
+- Hádžeme body náhodne do štvorca
+- Sledujeme, koľko padne **do kruhu**
+- Z pomeru počtov odhadneme $\pi$
+
+Pomer plôch:
+$$\frac{A_{\circ}}{A_{\square}} = \frac{\pi}{4}$$
+:::
+
+::: {.column width="48%"}
+```{r}
+#| echo: false
+#| fig-width: 4.5
+#| fig-height: 4.5
+
+n_viz    <- 1500
+data_viz <- data.frame(
+  x      = x[1:n_viz],
+  y      = y[1:n_viz],
+  poloha = factor(vnutri[1:n_viz],
+    levels = c(TRUE, FALSE),
+    labels = c("Vo vnutri kruhu", "Mimo kruhu"))
+)
+theta    <- seq(0, 2 * pi, length.out = 300)
+kruznica <- data.frame(x = cos(theta), y = sin(theta))
+
+ggplot(data_viz, aes(x = x, y = y, color = poloha)) +
+  geom_point(alpha = 0.45, size = 0.7) +
+  geom_path(data = kruznica, aes(x = x, y = y),
+    color = "black", linewidth = 0.9, inherit.aes = FALSE) +
+  scale_color_manual(
+    values = c("Vo vnutri kruhu" = "steelblue",
+               "Mimo kruhu"      = "tomato")) +
+  coord_equal() +
+  labs(x = "x", y = "y", color = NULL) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom")
+```
+:::
+
+::::
+
+## Hlavná rovnica
+
+Ak hodíme $N$ bodov a $N_{\text{vnútri}}$ z nich padne do kruhu:
+
+$$\hat{\pi} = 4 \cdot \frac{N_{\text{vnútri}}}{N_{\text{celkom}}}$$
+
+::: {.callout-note}
+## Zákon veľkých čísel
+S rastúcim $N$ sa pomer $N_{\text{vnútri}}/N$ blíži k $\pi/4$, a teda odhad konverguje k $\pi$ [@wiki_montecarlo].
+:::
+
+Chyba odhadu klesá ako $\sigma \sim 1/\sqrt{N}$ --- pri desaťnásobnom náraste $N$ sa chyba zmenší len trojnásobne [@krisshna2024].
+
+## Implementácia v R
+
+```{r}
+#| echo: true
+
+set.seed(42)
+N <- 10000
+
+# Nahodne body v stvorci [-1,1] x [-1,1]
+x <- runif(N, -1, 1)
+y <- runif(N, -1, 1)
+
+# Ktore body lezia vo vnutri kruhu?
+vnutri <- x^2 + y^2 <= 1
+
+# Odhad pi
+pi_odhad <- 4 * sum(vnutri) / N
+cat("Odhad pi:", round(pi_odhad, 6))
+```
+
+Celá simulácia --- len **5 riadkov kódu**.
+
+## Vizualizácia
+
+```{r}
+#| echo: false
+#| fig-width: 7
+#| fig-height: 4.8
+
+n_viz    <- 3000
+data_viz <- data.frame(
+  x      = x[1:n_viz],
+  y      = y[1:n_viz],
+  poloha = factor(vnutri[1:n_viz],
+    levels = c(TRUE, FALSE),
+    labels = c("Vo vnutri kruhu", "Mimo kruhu"))
+)
+theta    <- seq(0, 2 * pi, length.out = 300)
+kruznica <- data.frame(x = cos(theta), y = sin(theta))
+
+ggplot(data_viz, aes(x = x, y = y, color = poloha)) +
+  geom_point(alpha = 0.45, size = 0.8) +
+  geom_path(data = kruznica, aes(x = x, y = y),
+    color = "black", linewidth = 1, inherit.aes = FALSE) +
+  scale_color_manual(
+    values = c("Vo vnutri kruhu" = "steelblue",
+               "Mimo kruhu"      = "tomato")) +
+  coord_equal() +
+  labs(
+    title = paste0("Odhad pi = ", round(pi_odhad, 4),
+                   "   (N = ", format(n_viz, big.mark = " "), " bodov)"),
+    x = "x", y = "y", color = NULL
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
+```
+
+## Výsledky pre rôzne N
+
+```{r}
+#| echo: false
+
+hodnoty_N <- c(100, 500, 1000, 5000, 10000, 50000)
+set.seed(42)
+vysledky <- data.frame(
+  N = hodnoty_N,
+  pi_odhad = sapply(hodnoty_N, function(n) {
+    xi <- runif(n, -1, 1); yi <- runif(n, -1, 1)
+    round(4 * sum(xi^2 + yi^2 <= 1) / n, 5)
+  })
+) %>% mutate(
+  abs_chyba = round(abs(pi_odhad - pi), 5),
+  rel_chyba = paste0(round(abs(pi_odhad - pi) / pi * 100, 3), " %")
+)
+
+kable(vysledky,
+  col.names = c("N", "Odhad pi", "Abs. chyba", "Rel. chyba"),
+  align = c("r", "r", "r", "r")) %>%
+  kable_styling(font_size = 22, full_width = FALSE) %>%
+  row_spec(0, bold = TRUE) %>%
+  row_spec(which(vysledky$abs_chyba == min(vysledky$abs_chyba)), bold = TRUE)
+```
+
+S rastúcim $N$ sa chyba znižuje, ale **pomaly** --- to je dôsledok $\sigma \sim 1/\sqrt{N}$.
+
+## Konvergencia odhadu
+
+```{r}
+#| echo: false
+#| fig-width: 8
+#| fig-height: 4.2
+
+set.seed(42)
+N_max      <- 10000
+x_all      <- runif(N_max, -1, 1)
+y_all      <- runif(N_max, -1, 1)
+vnutri_all <- as.integer(x_all^2 + y_all^2 <= 1)
+kum        <- cumsum(vnutri_all)
+kroky      <- seq(10, N_max, by = 10)
+
+konv_data <- data.frame(
+  N        = kroky,
+  pi_odhad = 4 * kum[kroky] / kroky
+)
+
+ggplot(konv_data, aes(x = N, y = pi_odhad)) +
+  geom_line(color = "steelblue", linewidth = 0.7) +
+  geom_hline(yintercept = pi, color = "tomato",
+             linetype = "dashed", linewidth = 0.9) +
+  annotate("text", x = 8800, y = pi + 0.028,
+           label = "skutocne pi", color = "tomato", size = 4) +
+  labs(title = "Konvergencia odhadu cisla pi",
+       x = "Pocet bodov N", y = "Odhad pi") +
+  theme_minimal(base_size = 13)
+```
+
+Pri malom $N$ odhad kmitá, pri veľkom $N$ sa stabilizuje.
+
+## Záver
+
+::: {.incremental}
+- Metóda Monte Carlo **funguje** --- pri $N = 10\,000$ dostaneme chybu $\approx 0{,}01$
+- Princíp je jednoduchý: geometria + zákon veľkých čísel
+- Celá implementácia v R má len **niekoľko riadkov kódu**
+- Konvergencia je pomalá: $\sigma \sim 1/\sqrt{N}$
+- Pre výpočet $\pi$ nie je ideálna, ale rovnaká myšlienka funguje vo fyzike, financiách a inde [@krisshna2024]
+:::
+
+## Literatúra
+
+::: {#refs}
+:::
